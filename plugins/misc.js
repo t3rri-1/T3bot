@@ -1,5 +1,5 @@
 import { extractUrlFromString, getJson } from '#utils';
-import { bot, Button, devs, getUsers } from '#lib';
+import { bot, devs, getUsers } from '#lib';
 import { config } from '#config';
 import { T3 } from '#utils';
 
@@ -23,14 +23,13 @@ bot(
 		const shown = code.match(/.{1,4}/g).join('-');
 
 		try {
-			await new Button(message.client)
-				.setBody(
-					`*Pairing code for +${number}*\n\n\`` +
-					`WhatsApp > Linked devices > Link a device > Link with phone number instead, then enter the code.`
-				)
-				.setFooter('Tap the button to copy the code')
-				.addCopy('📋 Copy code', code, { id: 'copy_pairing_code' })
-				.send(message.jid);
+			await message.client.sendMessage(message.jid, {
+				text:
+					`*Pairing code for +${number}*\n\n\`${shown}\`\n\n` +
+					`WhatsApp > Linked devices > Link a device > Link with phone number instead, then enter the code.`,
+				footer: 'Tap the button to copy the code',
+				nativeFlow: [{ text: '📋 Copy code', copy: code }]
+			});
 		} catch {
 			
 			return message.send('```Pairing CODE:\n' + shown + '```');

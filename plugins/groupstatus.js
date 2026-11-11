@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { downloadMediaMessage, isJidGroup } from 'baileys';
-import { bot, Button, postGroupStatus, statusStyle, toStatusAudio } from '#lib';
+import { bot, postGroupStatus, statusStyle, toStatusAudio } from '#lib';
 import { isUrl, delay } from '#utils';
 
 const PENDING_TTL_MS = 5 * 60 * 1000;
@@ -140,27 +140,44 @@ async function sendGroupList(message, token, page = 0) {
 	const slice = groups.slice(start, start + PAGE_SIZE);
 	const pages = Math.ceil(groups.length / PAGE_SIZE);
 
-	const list = new Button(message.client)
-		.setBody(
-			`*Which group should I post this to?*\n\nType: ${built.label}\nGroups: ${groups.length}` +
-				(pages > 1 ? ` (page ${page + 1} of ${pages})` : '')
-		)
-		.setFooter('Tap the button, pick a group. Expires in 5 minutes.')
-		.addSelection('Select group');
-
+	// a "select" button: every section is a group of rows, the id of the row that is tapped comes back as a message
+	const sections = [];
 	for (let i = 0; i < slice.length; i += SECTION_SIZE) {
 		const chunk = slice.slice(i, i + SECTION_SIZE);
-		list.makeSection(`Groups ${start + i + 1}-${start + i + chunk.length}`);
-		for (const g of chunk) {
-			const long = [...g.subject].length > 24;
-			list.makeRow('', clip(g.subject, 24), long ? clip(g.subject, 72) : g.size ? `${g.size} members` : 'Group', `${message.prefix}swgcpost ${token} ${g.jid}`);
-		}
+		sections.push({
+			title: `Groups ${start + i + 1}-${start + i + chunk.length}`,
+			rows: chunk.map(g => {
+				const long = [...g.subject].length > 24;
+				return {
+					header: '',
+					title: clip(g.subject, 24),
+					description: long ? clip(g.subject, 72) : g.size ? `${g.size} members` : 'Group',
+					id: `${message.prefix}swgcpost ${token} ${g.jid}`
+				};
+			})
+		});
 	}
 	if (start + PAGE_SIZE < groups.length) {
-		list.makeSection('More');
-		list.makeRow('', 'More groups ➡️', `Groups from ${start + PAGE_SIZE + 1}`, `${message.prefix}swgcpage ${token} ${page + 1}`);
+		sections.push({
+			title: 'More',
+			rows: [
+				{
+					header: '',
+					title: 'More groups ➡️',
+					description: `Groups from ${start + PAGE_SIZE + 1}`,
+					id: `${message.prefix}swgcpage ${token} ${page + 1}`
+				}
+			]
+		});
 	}
-	return list.send(message.jid);
+
+	return message.client.sendMessage(message.jid, {
+		text:
+			`*Which group should I post this to?*\n\nType: ${built.label}\nGroups: ${groups.length}` +
+			(pages > 1 ? ` (page ${page + 1} of ${pages})` : ''),
+		footer: 'Tap the button, pick a group. Expires in 5 minutes.',
+		nativeFlow: [{ text: 'Select group', sections }]
+	});
 }
 
 bot(

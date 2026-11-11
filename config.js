@@ -3,9 +3,9 @@ dotenv.config();
 
 const config = {
 	
-	SESSION_ID: process.env.SESSION_ID || 'T3RRI_77_88_84',
-	SUDO: process.env.SUDO || '254784937112',
-	API_ID: process.env.API_ID || 'https://xstro-api-4fb28ece11a9.herokuapp.com',
+	SESSION_ID: process.env.SESSION_ID || '',
+	SUDO: process.env.SUDO || '',
+	API_ID: process.env.API_ID || '',
 	BOT_INFO: process.env.BOT_INFO || 'T3rri;T3rri Bot',
 	STICKER_PACK: process.env.STICKER_PACK || 'Made by;TMulti Device Bot',
 	WARN_COUNT: process.env.WARN_COUNT || 3,

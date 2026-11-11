@@ -1,5 +1,5 @@
-import { bot, Button } from '#lib';
-import { getBuffer, identifyAudio, toAudioSample } from '#utils';
+import { bot, firstPicture } from '#lib';
+import { identifyAudio, toAudioSample } from '#utils';
 
 const prefixOf = message => Array.from(message.prefix || '.')[0] || '.';
 
@@ -64,13 +64,12 @@ bot(
 			// the song with a Download button under it
 			let sent = false;
 			try {
-				const card = new Button(message.client)
-					.setBody(text)
-					.setFooter('Tap Download to get the song')
-					.addReply('⬇️ Download', downloadCommand(song, prefixOf(message)));
-				const picture = cover ? await getBuffer(cover).catch(() => null) : null;
-				if (picture) card.setImage(picture);
-				await card.send(message.jid);
+				const picture = await firstPicture([cover]);
+				await message.client.sendMessage(message.jid, {
+					...(picture ? { image: picture, caption: text } : { text }),
+					footer: 'Tap Download to get the song',
+					nativeFlow: [{ text: '⬇️ Download', id: downloadCommand(song, prefixOf(message)) }]
+				});
 				sent = true;
 			} catch (err) {
 				console.log('[shazam] could not send the card with the button:', err?.message || err);

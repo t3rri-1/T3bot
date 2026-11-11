@@ -1,4 +1,4 @@
-import { bot, Button, Carousel, logo } from '#lib';
+import { bot, carouselNodes, firstPicture, logo } from '#lib';
 import { GoogleSearch, detectType, getBuffer, tiktokSearchVideo, wallpaperScraper } from '#utils';
 import { MAX_MEDIA_MB } from '../lib/resources.js';
 
@@ -95,22 +95,13 @@ const videoCardText = video =>
 		`▶️ ${numbers.format(video.stats.plays)}   ❤️ ${numbers.format(video.stats.likes)}   💬 ${numbers.format(video.stats.comments)}`
 	].join('\n');
 
-const videoCard = (client, video, prefix, picture) =>
-	new Button(client)
-		.setImage(picture)
-		.setBody(videoCardText(video))
-		.addReply('VIDEO', `${prefix}ttget ${video.link}`);
-
-const uploadVideoCard = async (client, video, prefix) => {
-	let failure;
-	for (const picture of [video.cover, video.originCover, logo].filter(Boolean)) {
-		try {
-			return await videoCard(client, video, prefix, picture).toCard();
-		} catch (err) {
-			failure = err;
-		}
-	}
-	throw failure;
+// One card of the carousel (Baileys' `cards`), or null when none of its pictures could be loaded.
+// The id of the button comes back as a message, so it is the command the button should run.
+const videoCard = async (video, prefix) => {
+	const image = await firstPicture([video.cover, video.originCover, logo]);
+	return image
+		? { image, caption: videoCardText(video), nativeFlow: [{ text: 'VIDEO', id: `${prefix}ttget ${video.link}` }] }
+		: null;
 };
 
 bot(
@@ -127,15 +118,18 @@ bot(
 			// a carousel needs at least two cards, so a lone result goes out as the video itself
 			if (videos.length === 1) return message.sendFromUrl(videos[0].link, true, { caption: clip(videos[0].title, 150) });
 
-			const built = await Promise.allSettled(videos.map(video => uploadVideoCard(message.client, video, prefix)));
-			const cards = built.filter(result => result.status === 'fulfilled').map(result => result.value);
+			const cards = (await Promise.all(videos.map(video => videoCard(video, prefix)))).filter(Boolean);
 			if (cards.length < 2) throw new Error('Could not load the video covers, try again');
 
-			return new Carousel(message.client)
-				.setBody(`🔎 TikTok results for "${clip(query, 60)}"`)
-				.setFooter('Tap VIDEO to get it')
-				.addCard(cards)
-				.send(message.jid);
+			return message.client.sendMessage(
+				message.jid,
+				{
+					text: `🔎 TikTok results for "${clip(query, 60)}"`,
+					footer: 'Tap VIDEO to get it',
+					cards
+				},
+				{ additionalNodes: carouselNodes() }
+			);
 		})
 );
 

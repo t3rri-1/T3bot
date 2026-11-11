@@ -1,4 +1,4 @@
-import { bot, Button, Carousel, logo } from '#lib';
+import { bot, carouselNodes, firstPicture, logo } from '#lib';
 import {
 	RedNoteDL,
 	RedditDL,
@@ -131,22 +131,13 @@ const trackCardText = track =>
 const artworkOf = track =>
 	[track.artwork?.replace('-large.', '-t500x500.'), track.artwork, logo].filter(Boolean);
 
-const trackCard = (client, track, prefix, picture) =>
-	new Button(client)
-		.setImage(picture)
-		.setBody(trackCardText(track))
-		.addReply('DOWNLOAD', `${prefix}soundcloud ${track.url}`);
+// the id of a button comes back as a message, so it is the command the button should run
+const trackButtons = (track, prefix) => [{ text: 'DOWNLOAD', id: `${prefix}soundcloud ${track.url}` }];
 
-const uploadTrackCard = async (client, track, prefix) => {
-	let failure;
-	for (const picture of artworkOf(track)) {
-		try {
-			return await trackCard(client, track, prefix, picture).toCard();
-		} catch (err) {
-			failure = err;
-		}
-	}
-	throw failure;
+// One card of the carousel (Baileys' `cards`), or null when none of its pictures could be loaded.
+const trackCard = async (track, prefix) => {
+	const image = await firstPicture(artworkOf(track));
+	return image ? { image, caption: trackCardText(track), nativeFlow: trackButtons(track, prefix) } : null;
 };
 
 const soundcloudAudio = async (message, link) => {
@@ -192,18 +183,28 @@ bot(
 			const tracks = res.results.filter(track => track.url).slice(0, MAX_CARDS);
 			if (!tracks.length) return message.send(`_No results found for "${clip(input, 60)}"_`);
 
-			// a carousel needs at least two cards, so a lone result goes out as a single card
-			if (tracks.length === 1) return trackCard(message.client, tracks[0], prefix, artworkOf(tracks[0])[0]).send(message.jid);
+			// a carousel needs at least two cards, so a lone result goes out as a single message
+			if (tracks.length === 1) {
+				const [track] = tracks;
+				const image = await firstPicture(artworkOf(track));
+				return message.client.sendMessage(message.jid, {
+					...(image ? { image, caption: trackCardText(track) } : { text: trackCardText(track) }),
+					nativeFlow: trackButtons(track, prefix)
+				});
+			}
 
-			const built = await Promise.allSettled(tracks.map(track => uploadTrackCard(message.client, track, prefix)));
-			const cards = built.filter(result => result.status === 'fulfilled').map(result => result.value);
+			const cards = (await Promise.all(tracks.map(track => trackCard(track, prefix)))).filter(Boolean);
 			if (cards.length < 2) throw new Error('Could not load the cover pictures, try again');
 
-			return new Carousel(message.client)
-				.setBody(`🔎 SoundCloud results for "${clip(input, 60)}"`)
-				.setFooter('Tap DOWNLOAD to get the song')
-				.addCard(cards)
-				.send(message.jid);
+			return message.client.sendMessage(
+				message.jid,
+				{
+					text: `🔎 SoundCloud results for "${clip(input, 60)}"`,
+					footer: 'Tap DOWNLOAD to get the song',
+					cards
+				},
+				{ additionalNodes: carouselNodes() }
+			);
 		});
 	}
 );

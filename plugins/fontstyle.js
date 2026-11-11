@@ -1,4 +1,4 @@
-import { bot, Button } from '#lib';
+import { bot } from '#lib';
 import { getConfig, updateConfig } from '#sql';
 import { FONT_LIST, applyFont, DEFAULT_FONT_ID } from '../bot/fontlist.js';
 
@@ -43,28 +43,45 @@ async function sendFontList(message, page = 0) {
 	const slice = ids.slice(start, start + PAGE_SIZE);
 	const command = Array.from(message.prefix || '.')[0] + 'font'; // the id of a row has to be a real command
 
-	const list = new Button(message.client)
-		.setBody(
-			`*Pick a font*\n\nNow: ${current}. ${FONT_LIST[current]?.name || 'Normal'}\n${applyFont(SAMPLE, current)}\n\n` +
-				`The bot writes all its replies in the font you choose.` +
-				(pages > 1 ? `\n\nPage ${page + 1} of ${pages}` : '')
-		)
-		.setFooter('Tap "Select font" and choose one')
-		.addSelection('Select font');
-
+	// a "select" button: every section is a group of rows, the id of the row that is tapped comes back as a message
+	const sections = [];
 	for (let i = 0; i < slice.length; i += SECTION_SIZE) {
 		const chunk = slice.slice(i, i + SECTION_SIZE);
-		list.makeSection(`Fonts ${chunk[0]}-${chunk[chunk.length - 1]}`);
-		for (const id of chunk) {
-			const sample = applyFont(SAMPLE, id) + (id === current ? '  ✅' : '');
-			list.makeRow('', clip(`${id}. ${FONT_LIST[id].name}`, 24), clip(sample, 72), `${command} ${id}`);
-		}
+		sections.push({
+			title: `Fonts ${chunk[0]}-${chunk[chunk.length - 1]}`,
+			rows: chunk.map(id => {
+				const sample = applyFont(SAMPLE, id) + (id === current ? '  ✅' : '');
+				return {
+					header: '',
+					title: clip(`${id}. ${FONT_LIST[id].name}`, 24),
+					description: clip(sample, 72),
+					id: `${command} ${id}`
+				};
+			})
+		});
 	}
 	if (start + PAGE_SIZE < ids.length) {
-		list.makeSection('More');
-		list.makeRow('', 'More fonts ➡️', `Fonts from ${ids[start + PAGE_SIZE]}`, `${command} page ${page + 2}`);
+		sections.push({
+			title: 'More',
+			rows: [
+				{
+					header: '',
+					title: 'More fonts ➡️',
+					description: `Fonts from ${ids[start + PAGE_SIZE]}`,
+					id: `${command} page ${page + 2}`
+				}
+			]
+		});
 	}
-	return await list.send(message.jid);
+
+	return await message.client.sendMessage(message.jid, {
+		text:
+			`*Pick a font*\n\nNow: ${current}. ${FONT_LIST[current]?.name || 'Normal'}\n${applyFont(SAMPLE, current)}\n\n` +
+			`The bot writes all its replies in the font you choose.` +
+			(pages > 1 ? `\n\nPage ${page + 1} of ${pages}` : ''),
+		footer: 'Tap "Select font" and choose one',
+		nativeFlow: [{ text: 'Select font', sections }]
+	});
 }
 
 bot(

@@ -1,4 +1,4 @@
-import { bot, Button, Carousel } from '#lib';
+import { bot, carouselNodes, firstPicture } from '#lib';
 import { getBuffer, getVideoId, ytSearch, ytmp3, ytmp4 } from '#utils';
 
 const MAX_CARDS = 10; // WhatsApp shows at most 10 cards in one carousel
@@ -27,12 +27,11 @@ const cardText = video =>
 		'╰───────────┈⊷'
 	].join('\n');
 
-const makeCard = (client, video, prefix, thumb) =>
-	new Button(client)
-		.setImage(thumb)
-		.setBody(cardText(video))
-		.addReply('AUDIO', `${prefix}ytmp3 ${video.videoId}`)
-		.addReply('VIDEO', `${prefix}ytmp4 ${video.videoId}`);
+// the id of a button comes back as a message, so it is the command the button should run
+const buttonsOf = (video, prefix) => [
+	{ text: 'AUDIO', id: `${prefix}ytmp3 ${video.videoId}` },
+	{ text: 'VIDEO', id: `${prefix}ytmp4 ${video.videoId}` }
+];
 
 // The thumbnail from the search goes first, YouTube's plain 16:9 one is the backup.
 const thumbsOf = video => [
@@ -41,16 +40,10 @@ const thumbsOf = video => [
 	)
 ];
 
-const uploadCard = async (client, video, prefix) => {
-	let failure;
-	for (const thumb of thumbsOf(video)) {
-		try {
-			return await makeCard(client, video, prefix, thumb).toCard();
-		} catch (err) {
-			failure = err;
-		}
-	}
-	throw failure;
+// One card of the carousel (Baileys' `cards`), or null when none of its thumbnails could be loaded.
+const makeCard = async (video, prefix) => {
+	const image = await firstPicture(thumbsOf(video));
+	return image ? { image, caption: cardText(video), nativeFlow: buttonsOf(video, prefix) } : null;
 };
 
 bot(
@@ -68,20 +61,28 @@ bot(
 		const results = (await ytSearch(query)).slice(0, MAX_CARDS);
 		if (!results.length) return message.send(`_No results found for "${query}"_`);
 
-		// a carousel needs at least two cards, so a lone result goes out as a single card
+		// a carousel needs at least two cards, so a lone result goes out as a single message
 		if (results.length === 1) {
-			return await makeCard(message.client, results[0], prefix, thumbsOf(results[0])[0]).send(message.jid);
+			const [video] = results;
+			const image = await firstPicture(thumbsOf(video));
+			return await message.client.sendMessage(message.jid, {
+				...(image ? { image, caption: cardText(video) } : { text: cardText(video) }),
+				nativeFlow: buttonsOf(video, prefix)
+			});
 		}
 
-		const built = await Promise.allSettled(results.map(video => uploadCard(message.client, video, prefix)));
-		const cards = built.filter(result => result.status === 'fulfilled').map(result => result.value);
+		const cards = (await Promise.all(results.map(video => makeCard(video, prefix)))).filter(Boolean);
 		if (cards.length < 2) throw new Error('Could not load the video thumbnails, try again');
 
-		return await new Carousel(message.client)
-			.setBody(`🔎 YouTube results for "${clip(query, 60)}"`)
-			.setFooter('Tap AUDIO or VIDEO to download')
-			.addCard(cards)
-			.send(message.jid);
+		return await message.client.sendMessage(
+			message.jid,
+			{
+				text: `🔎 YouTube results for "${clip(query, 60)}"`,
+				footer: 'Tap AUDIO or VIDEO to download',
+				cards
+			},
+			{ additionalNodes: carouselNodes() }
+		);
 	}
 );
 

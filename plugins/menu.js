@@ -1,5 +1,5 @@
 import { config } from '#config';
-import { bot, Button, commands, getConfigValues } from '#lib';
+import { bot, commands, getConfigValues } from '#lib';
 import { getConfig } from '#sql';
 import { formatBytes, runtime } from '#utils';
 import { applyFont } from '../bot/fontlist.js';
@@ -82,11 +82,13 @@ ${readmore}`;
 		const body = fontStyle && fontStyle !== 1 ? applyFont(menuInfo, fontStyle) : menuInfo;
 
 		try {
-			return await new Button(message.client)
-				.setBody(body)
-				.addUrl('🌐 Repo', REPO)
-				.addUrl('📢 Channel', CHANNEL)
-				.send(message.jid);
+			return await message.client.sendMessage(message.jid, {
+				text: body,
+				nativeFlow: [
+					{ text: '🌐 Repo', url: REPO },
+					{ text: '📢 Channel', url: CHANNEL }
+				]
+			});
 		} catch {
 	
 			return await message.send(`${menuInfo}\n\n🌐 Repo: ${REPO}\n📢 Channel: ${CHANNEL}`);

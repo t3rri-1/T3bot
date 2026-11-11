@@ -1,5 +1,4 @@
-import { bot } from '#lib';
-import { Button } from '../lib/button.js';
+import { A2UI, bot, firstPicture, sendA2UIWidget } from '#lib';
 import {
 	cleanTikTokLink,
 	extractUrl,
@@ -171,6 +170,52 @@ const tiktokInfo = data => {
 		.join('\n');
 };
 
+// Photo posts (slideshows) have no video, their pictures come in "images" (strings, or objects with a url).
+const photosOf = data =>
+	(Array.isArray(data.images) ? data.images : [])
+		.map(img => (typeof img === 'string' ? img : img?.url))
+		.filter(isUrl)
+		.slice(0, 10);
+
+/**
+ * A photo post as an A2UI card, listed the way Meta AI lists things: the title and the numbers of the post on
+ * top, then every photo as a card of its own in one vertical list. Only components that plugins/ping2.js already
+ * sends are used. A2UI takes pictures by public url, so the urls of the post go in as they are.
+ */
+const tiktokPhotosCard = (data, photos) => {
+	const ui = new A2UI();
+	const stats = [
+		data.stats?.play && `▶️ ${data.stats.play} views`,
+		data.stats?.like && `❤️ ${data.stats.like} likes`,
+		data.stats?.comment && `💬 ${data.stats.comment} comments`,
+		data.stats?.share && `🔁 ${data.stats.share} shares`
+	].filter(Boolean);
+	const byline = [[data.author?.name, data.author?.username].filter(Boolean).join(' '), data.create_at]
+		.filter(Boolean)
+		.join(' • ');
+
+	const top = [ui.text(clip(data.title, 120) || 'TikTok photos', { variant: 'h1' })];
+	if (byline) top.push(ui.text(byline, { variant: 'caption' }));
+	if (stats.length) top.push(ui.card(ui.column([ui.text('Stats', { variant: 'h2' }), ...stats.map(line => ui.text(line))])));
+	if (data.music_info?.title) {
+		top.push(
+			ui.card(
+				ui.column([
+					ui.text('Music', { variant: 'h2' }),
+					ui.text(`🎵 ${clip(data.music_info.title, 80)}`),
+					...(data.music_info.author ? [ui.text(data.music_info.author, { variant: 'caption' })] : [])
+				])
+			)
+		);
+	}
+	top.push(ui.text(`📸 ${photos.length} photo${photos.length === 1 ? '' : 's'}`, { variant: 'h2' }));
+
+	const list = photos.map((url, i) =>
+		ui.card(ui.column([ui.image(url), ui.text(`Photo ${i + 1} of ${photos.length}`, { variant: 'caption' })]))
+	);
+	return ui.root([...top, ...list]);
+};
+
 bot(
 	{
 		pattern: 'tiktok',
@@ -188,14 +233,39 @@ bot(
 		if (!data) return message.send('_Could not get that Tiktok, check the link and try again_');
 
 		const prefix = prefixOf(message);
-		const cover = data.cover ? await getBuffer(data.cover).catch(() => null) : null;
-		const card = new Button(message.client)
-			.setBody(tiktokInfo(data))
-			.setFooter('Tap AUDIO or VIDEO to download')
-			.addReply('AUDIO', `${prefix}ttmp3 ${link}`)
-			.addReply('VIDEO', `${prefix}ttmp4 ${link}`);
-		if (cover) card.setImage(cover);
-		return await card.send(message.jid);
+		const photos = data.videoUrl ? [] : photosOf(data);
+		// the id of a button comes back as a message, so it is the command the button should run
+		const buttons = [
+			{ text: 'AUDIO', id: `${prefix}ttmp3 ${link}` },
+			{ text: photos.length ? 'PHOTOS' : 'VIDEO', id: `${prefix}ttmp4 ${link}` }
+		];
+
+		// a photo post: every photo in one A2UI card, then the buttons as a small message of their own, so the card
+		// itself stays exactly the kind of card that is known to render
+		if (photos.length) {
+			try {
+				await sendA2UIWidget(message.client, message.jid, {
+					a2ui: tiktokPhotosCard(data, photos),
+					contextInfo: { expiration: 7776000 },
+					singleScreen: true
+				});
+				return await message.client.sendMessage(message.jid, {
+					text: `📸 *${photos.length} photo${photos.length === 1 ? '' : 's'}*, want them as files?`,
+					footer: 'Tap PHOTOS for the pictures or AUDIO for the sound',
+					nativeFlow: buttons
+				});
+			} catch (err) {
+				console.log('[tiktok] the A2UI card was not accepted, sent the normal card instead:', err?.message || err);
+			}
+		}
+
+		const info = tiktokInfo(data);
+		const cover = await firstPicture([data.cover]);
+		return await message.client.sendMessage(message.jid, {
+			...(cover ? { image: cover, caption: info } : { text: info }),
+			footer: `Tap AUDIO or ${buttons[1].text} to download`,
+			nativeFlow: buttons
+		});
 	}
 );
 
@@ -230,10 +300,7 @@ const sendTikTok = async (message, input, kind) => {
 		}
 
 		// photo posts have no video, their pictures come in "images"
-		const pictures = (Array.isArray(data.images) ? data.images : [])
-			.map(img => (typeof img === 'string' ? img : img?.url))
-			.filter(isUrl)
-			.slice(0, 10);
+		const pictures = photosOf(data);
 		if (!pictures.length) return await message.send('_No video found in this Tiktok_');
 		for (const [i, picture] of pictures.entries()) {
 			await message.send(await getBuffer(picture), {
